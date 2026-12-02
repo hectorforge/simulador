@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulador Termodinámico 3D — Rack NVIDIA Data Center</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    /* Shadcn UI Dark Zinc Palette */
+    :root {
+      --bg: #09090b;
+      --card: #111114;
+      --card-2: #18181b;
+      --muted-bg: #27272a;
+      --border: #27272a;
+      --border-strong: #3f3f46;
+      --text: #fafafa;
+      --muted: #a1a1aa;
+      --primary: #fafafa;
+      --primary-fg: #09090b;
+      --cyan: #38bdf8;
+      --orange: #f97316;
+      --red: #ef4444;
+      --green: #22c55e;
+      --nvidia: #76b900;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    header.topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 18px;
+    }
+
+    .brand h1 {
+      font-size: 1.08rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .brand p {
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+
+    .badge-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .pill {
+      font-size: 0.75rem;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      color: var(--muted);
+      transition: all 0.2s ease;
+    }
+
+    .pill.status-ok { color: #4ade80; border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.1); }
+    .pill.status-warn { color: #fb923c; border-color: rgba(249, 115, 22, 0.4); background: rgba(249, 115, 22, 0.12); }
+    .pill.status-crit { color: #f87171; border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.14); }
+
+    @keyframes yellowGlow {
+      0%, 100% { box-shadow: 0 0 6px rgba(250, 204, 21, 0.25); border-color: rgba(250, 204, 21, 0.45); }
+      50% { box-shadow: 0 0 18px rgba(250, 204, 21, 0.65); border-color: rgba(250, 204, 21, 0.9); }
+    }
+    @keyframes redPulse {
+      0%, 100% { box-shadow: 0 0 6px rgba(239, 68, 68, 0.35); transform: scale(1); border-color: rgba(239, 68, 68, 0.55); }
+      50% { box-shadow: 0 0 22px rgba(239, 68, 68, 0.9); transform: scale(1.03); border-color: rgba(239, 68, 68, 1); }
+    }
+
+    .accel-widget {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border-strong);
+      background: var(--card-2);
+      transition: all 0.25s ease;
+    }
+    .accel-widget.state-cold {
+      border-color: rgba(56, 189, 248, 0.55);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .accel-widget.state-green {
+      border-color: rgba(34, 197, 94, 0.45);
+      background: rgba(34, 197, 94, 0.08);
+    }
+    .accel-widget.state-yellow {
+      background: rgba(250, 204, 21, 0.10);
+      animation: yellowGlow 1.8s ease-in-out infinite;
+    }
+    .accel-widget.state-red {
+      background: rgba(239, 68, 68, 0.14);
+      animation: redPulse 0.75s ease-in-out infinite;
+    }
+    .accel-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.2;
+    }
+    .accel-label {
+      font-size: 0.66rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+    .accel-status {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+    .chart-note {
+      margin-bottom: 10px;
+      padding: 8px 12px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+      font-size: 0.78rem;
+      color: #e4e4e7;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: border-color 0.25s ease, background 0.25s ease;
+    }
+    .chart-note-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--green);
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 325px 1fr;
+      gap: 14px;
+      align-items: start;
+    }
+
+    @media (max-width: 980px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+
+    .card-title {
+      font-size: 0.82rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .controls-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .mode-switch {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    .mode-btn {
+      border: none;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      cursor: pointer;
+      background: transparent;
+      color: var(--muted);
+      transition: all 0.2s ease;
+    }
+
+    .mode-btn.active-air {
+      background: var(--muted-bg);
+      color: #fdba74;
+      box-shadow: inset 0 0 0 1px rgba(249, 115, 22, 0.45);
+    }
+
+    .mode-btn.active-liquid {
+      background: var(--muted-bg);
+      color: #7dd3fc;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .control-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .control-val {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: #e4e4e7;
+      cursor: pointer;
+    }
+
+    .hint-text {
+      font-size: 0.73rem;
+      color: var(--muted);
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 2px;
+    }
+
+    .btn {
+      border: 1px solid var(--border-strong);
+      background: var(--card-2);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 7px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn:hover {
+      background: var(--muted-bg);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--primary-fg);
+      font-weight: 600;
+    }
+
+    .btn-primary:hover {
+      background: #e4e4e7;
+    }
+
+    .formula-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.73rem;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+
+    .right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    @media (max-width: 720px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    .kpi-label {
+      font-size: 0.74rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .kpi-value {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--text);
+      transition: color 0.2s ease;
+    }
+
+    .kpi-sub {
+      font-size: 0.71rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .viewport-wrap {
+      position: relative;
+      width: 100%;
+      height: 420px;
+      background: radial-gradient(circle at center, #18181b 0%, #09090b 100%);
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      touch-action: none;
+    }
+
+    #threeCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      cursor: grab;
+    }
+
+    #threeCanvas:active {
+      cursor: grabbing;
+    }
+
+    .canvas-top-overlay {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .skin-toggle {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(24, 24, 27, 0.9);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      padding: 6px 11px;
+      border-radius: 7px;
+      font-size: 0.76rem;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .skin-toggle input {
+      accent-color: #fafafa;
+      width: 14px;
+      height: 14px;
+      cursor: pointer;
+    }
+
+    .hover-tooltip {
+      position: absolute;
+      pointer-events: none;
+      z-index: 30;
+      max-width: 265px;
+      background: rgba(9, 9, 11, 0.95);
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 9px 11px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+    }
+
+    .hover-tooltip.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .tooltip-tag {
+      font-size: 0.67rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--nvidia);
+      margin-bottom: 2px;
+    }
+
+    .tooltip-title {
+      font-size: 0.83rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 3px;
+    }
+
+    .tooltip-desc {
+      font-size: 0.73rem;
+      color: var(--muted);
+      line-height: 1.38;
+    }
+
+    .overlay-legend {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+      font-size: 0.73rem;
+      color: var(--muted);
+    }
+
+    .explosion-banner {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 20px;
+      background: rgba(9, 9, 11, 0.78);
+      backdrop-filter: blur(4px);
+      z-index: 25;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    .explosion-banner.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .explosion-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: #f87171;
+      margin-bottom: 6px;
+    }
+    .explosion-desc {
+      max-width: 420px;
+      font-size: 0.82rem;
+      color: #e4e4e7;
+      margin-bottom: 14px;
+    }
+    .colorbar-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(24, 24, 27, 0.88);
+      padding: 5px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .colorbar {
+      width: 110px;
+      height: 8px;
+      border-radius: 99px;
+      background: linear-gradient(90deg, #2563eb 0%, #9333ea 30%, #f97316 66%, #fef08a 100%);
+    }
+
+    .chart-box {
+      position: relative;
+      height: 220px;
+      min-height: 220px;
+      width: 100%;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <h1>Simulador Termodinámico 3D · Rack de GPUs NVIDIA</h1>
+        <p>Autor: <strong>Hector Julio Hernandez Tacas</strong> · Inicia en sobrecarga térmica por aire: ajusta el flujo o cambia a líquido</p>
+      </div>
+      <div class="badge-row">
+        <span class="pill">ASHRAE TC 9.9: 18–27 °C</span>
+        <span class="pill">PUE Global: 1.52</span>
+        <div id="statusBadge" class="accel-widget state-green">
+          <svg width="46" height="28" viewBox="0 0 46 28" aria-hidden="true">
+            <path d="M 5 24 A 18 18 0 0 1 17 7.5" fill="none" stroke="#22c55e" stroke-width="4" stroke-linecap="round" />
+            <path d="M 17 7.5 A 18 18 0 0 1 29 7.5" fill="none" stroke="#facc15" stroke-width="4" stroke-linecap="round" />
+            <path d="M 29 7.5 A 18 18 0 0 1 41 24" fill="none" stroke="#ef4444" stroke-width="4" stroke-linecap="round" />
+            <g id="accelNeedle" transform="translate(23,24) rotate(-75)">
+              <line x1="0" y1="0" x2="0" y2="-15" stroke="#fafafa" stroke-width="2" stroke-linecap="round" />
+              <circle cx="0" cy="0" r="2.6" fill="#fafafa" />
+            </g>
+          </svg>
+          <div class="accel-text">
+            <span class="accel-label">Acelerómetro Térmico</span>
+            <span id="accelStatusText" class="accel-status">Operación tranquila</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div class="main-grid">
+      <aside class="card controls-stack">
+        <div class="card-title">
+          <span>Parámetros de Simulación</span>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label"><span>Sistema de Enfriamiento</span></div>
+          <div class="mode-switch">
+            <button id="btnAir" type="button" class="mode-btn active-air">Aire Forzado</button>
+            <button id="btnLiquid" type="button" class="mode-btn">Líquido Directo</button>
+          </div>
+          <span id="modeHint" class="hint-text">Transición física suave entre aire y circuito líquido.</span>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>Potencia del Rack (Q̇)</span>
+            <span id="valPower" class="control-val">65 kW</span>
+          </div>
+          <input id="sliderPower" type="range" min="5" max="100" step="1" value="65" />
+          <span class="hint-text">Inicia en 65 kW (alta carga IA) para observar calentamiento.</span>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>Temperatura Entrada (T_inlet)</span>
+            <span id="valInlet" class="control-val">22.0 °C</span>
+          </div>
+          <input id="sliderInlet" type="range" min="5" max="32" step="0.5" value="22" />
+          <span class="hint-text">Pasillo frío recomendado ASHRAE: 18–27 °C.</span>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>Velocidad de Flujo (u)</span>
+            <span id="valFlow" class="control-val">0.25 m/s</span>
+          </div>
+          <input id="sliderFlow" type="range" min="0.15" max="1.20" step="0.05" value="0.25" />
+          <span class="hint-text">Súbelo para acelerar ventiladores y enfriar por convección.</span>
+        </div>
+
+        <div class="control-group">
+          <div class="control-label">
+            <span>Aceleración del Tiempo (×t)</span>
+            <span id="valTimeScale" class="control-val">3.0×</span>
+          </div>
+          <input id="sliderTimeScale" type="range" min="0.2" max="15.0" step="0.2" value="3.0" />
+          <span class="hint-text">Multiplica el avance temporal de la simulación.</span>
+        </div>
+
+        <div class="btn-row">
+          <button id="btnToggleRun" type="button" class="btn btn-primary">Pausar</button>
+          <button id="btnReset" type="button" class="btn">Reiniciar (t=0)</button>
+        </div>
+        <div class="btn-row">
+          <button id="btnAutoRotate" type="button" class="btn">Auto-rotar: ON</button>
+          <button id="btnResetCam" type="button" class="btn">Centrar 3D</button>
+        </div>
+
+        <div class="formula-box">
+          <strong>Ecuación gobernante 3D:</strong><br />
+          ρ·cₚ (∂T/∂t + u·∂T/∂y) = k∇²T + q''' − h(T − T_in)<br />
+          4 nodos × 4 GPUs NVIDIA · Malla 3D continua
+        </div>
+      </aside>
+
+      <main class="right-col">
+        <section class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Temperatura Máxima (GPUs)</div>
+            <div id="kpiTmax" class="kpi-value">22.0 °C</div>
+            <div class="kpi-sub">Núcleo térmico NVIDIA</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Salida Pasillo Caliente</div>
+            <div id="kpiTout" class="kpi-value">22.0 °C</div>
+            <div class="kpi-sub">Fluido tras atravesar el rack</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Consumo Auxiliar</div>
+            <div id="kpiAux" class="kpi-value">9.8 kW</div>
+            <div id="kpiAuxSub" class="kpi-sub">15 % en ventiladores</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Tiempo Simulado</div>
+            <div id="kpiTime" class="kpi-value">0.0 s</div>
+            <div class="kpi-sub">Cómputo 3D en vivo</div>
+          </div>
+        </section>
+
+        <section class="card" style="padding: 12px;">
+          <div class="card-title" style="margin-bottom: 8px;">
+            <span>Rack 3D Interactivo (Pasa el cursor sobre cualquier componente)</span>
+            <span id="camHint" style="font-size:0.72rem; color: var(--muted);">Frente: Pasillo Frío → Atrás: Pasillo Caliente</span>
+          </div>
+          <div id="viewportWrap" class="viewport-wrap">
+            <canvas id="threeCanvas"></canvas>
+
+            <div class="canvas-top-overlay">
+              <label class="skin-toggle" for="chkRackSkin">
+                <input id="chkRackSkin" type="checkbox" />
+                <span>Mostrar carcasa del rack (textura exterior)</span>
+              </label>
+              <span class="pill" id="interiorHint" style="background: rgba(24,24,27,0.88);">Vista interna: pasa el cursor sobre GPUs, cobre o ventiladores</span>
+            </div>
+
+            <div id="hoverTooltip" class="hover-tooltip">
+              <div id="ttTag" class="tooltip-tag">Componente</div>
+              <div id="ttTitle" class="tooltip-title">GPU NVIDIA</div>
+              <div id="ttDesc" class="tooltip-desc">Descripción</div>
+            </div>
+
+            <div id="explosionBanner" class="explosion-banner">
+              <div class="explosion-title">Falla Térmica Crítica · ¡Explosión del Rack!</div>
+              <p class="explosion-desc">
+                Las GPUs NVIDIA permanecieron más de 4 segundos en sobrecalentamiento severo, provocando daño térmico en el silicio y cortocircuito en los módulos.
+              </p>
+              <button id="btnRepairRack" type="button" class="btn btn-primary">Reparar y Reiniciar Rack</button>
+            </div>
+
+            <div class="overlay-legend">
+              <div class="colorbar-wrap">
+                <span>20 °C</span>
+                <div class="colorbar"></div>
+                <span>85+ °C</span>
+              </div>
+              <div class="colorbar-wrap">
+                <span id="flowLegendText">Flujo de aire forzado + ventiladores activos</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-title">
+            <span>Evolución Térmica en Vivo</span>
+            <span style="font-size:0.72rem; color: var(--muted);">Comparado con límite de entrada ASHRAE (27 °C)</span>
+          </div>
+          <div id="chartStatusNote" class="chart-note">
+            <span id="chartNoteDot" class="chart-note-dot"></span>
+            <span id="chartNoteText">Iniciando simulación térmica...</span>
+          </div>
+          <div class="chart-box">
+            <canvas id="tempChart"></canvas>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const state = {
+        mode: 'air',
+        liquidBlend: 0.0,
+        powerKW: 65,
+        smoothPowerKW: 65,
+        tInlet: 22.0,
+        smoothTInlet: 22.0,
+        flowVel: 0.25,
+        smoothFlowVel: 0.25,
+        timeScale: 3.0,
+        showSkin: false,
+        paused: false,
+        autoRotate: true,
+        simTime: 0,
+        overheatTimer: 0,
+        exploded: false,
+        explosionAge: 0
+      };
+
+      const NX = 8, NY = 8, NZ = 16;
+      const LX = 1.0, LY = 0.8, LZ = 2.0;
+      const dx = LX / (NX - 1);
+      const dy = LY / (NY - 1);
+      const dz = LZ / (NZ - 1);
+
+      let T = new Float64Array(NX * NY * NZ);
+      let TNext = new Float64Array(NX * NY * NZ);
+      const isServer = new Uint8Array(NX * NY * NZ);
+
+      function idx(i, j, k) {
+        return (i * NY + j) * NZ + k;
+      }
+
+      const bands = [[2, 3], [5, 6], [9, 10], [12, 13]];
+      let serverNodeCount = 0;
+      for (let i = 1; i < NX - 1; i++) {
+        for (let j = 1; j < NY - 1; j++) {
+          for (let k = 0; k < NZ; k++) {
+            if (bands.some(b => k >= b[0] && k <= b[1])) {
+              isServer[idx(i, j, k)] = 1;
+              serverNodeCount++;
+            }
+          }
+        }
+      }
+      const serverVol = serverNodeCount * dx * dy * dz;
+
+      function lerp(a, b, t) {
+        return a + (b - a) * t;
+      }
+
+      // --- Chart.js (inicializado antes de resetTemperatureField) ---
+      const chartData = { labels: [], tMax: [], tOut: [], ashrae: [] };
+      const ctxChart = document.getElementById('tempChart').getContext('2d');
+      const tempChart = new Chart(ctxChart, {
+        type: 'line',
+        data: {
+          labels: chartData.labels,
+          datasets: [
+            {
+              label: 'T máxima GPUs NVIDIA (°C)',
+              data: chartData.tMax,
+              borderColor: '#f97316',
+              backgroundColor: 'rgba(249, 115, 22, 0.14)',
+              borderWidth: 2.2,
+              tension: 0.25,
+              pointRadius: 2
+            },
+            {
+              label: 'T salida pasillo caliente (°C)',
+              data: chartData.tOut,
+              borderColor: '#38bdf8',
+              backgroundColor: 'rgba(56, 189, 248, 0.10)',
+              borderWidth: 2,
+              tension: 0.25,
+              pointRadius: 1.5
+            },
+            {
+              label: 'Límite entrada ASHRAE (27 °C)',
+              data: chartData.ashrae,
+              borderColor: '#22c55e',
+              borderDash: [5, 5],
+              borderWidth: 1.5,
+              pointRadius: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          scales: {
+            x: {
+              ticks: { color: '#a1a1aa', maxTicksLimit: 8 },
+              grid: { color: 'rgba(63, 63, 70, 0.35)' }
+            },
+            y: {
+              suggestedMin: 18,
+              suggestedMax: 90,
+              ticks: { color: '#a1a1aa' },
+              grid: { color: 'rgba(63, 63, 70, 0.35)' }
+            }
+          },
+          plugins: {
+            legend: {
+              labels: { color: '#e4e4e7', boxWidth: 14, font: { size: 11 } }
+            }
+          }
+        }
+      });
+
+      function resetTemperatureField() {
+        T.fill(state.tInlet);
+        state.simTime = 0;
+        state.overheatTimer = 0;
+        state.exploded = false;
+        state.explosionAge = 0;
+        expPoints.visible = false;
+        shockSphere.visible = false;
+        const eb = document.getElementById('explosionBanner');
+        if (eb) eb.classList.remove('visible');
+        chartData.labels.length = 0;
+        chartData.tMax.length = 0;
+        chartData.tOut.length = 0;
+        chartData.ashrae.length = 0;
+        chartData.labels.push('0.0s');
+        chartData.tMax.push(state.tInlet);
+        chartData.tOut.push(state.tInlet);
+        chartData.ashrae.push(27);
+        tempChart.update('none');
+      }
+
+      // Calibrado para que en Aire 65 kW a 0.25 m/s alcance ~82 °C y en Líquido baje a ~30 °C
+      function stepPhysics(frameDt) {
+        const b = state.liquidBlend;
+        const rhoCp = lerp(4200.0, 14000.0, b);
+        const kEff = lerp(2.0, 14.0, b);
+        const flowFactor = 0.35 + 0.65 * (state.smoothFlowVel / 0.25);
+        const hConv = lerp(310.0, 3400.0, b) * flowFactor;
+        const uFlow = state.smoothFlowVel * lerp(0.55, 1.45, b);
+        const uBuoy = lerp(0.05, 0.0, b);
+        const alpha = kEff / rhoCp;
+
+        const maxRate =
+          2.0 * alpha * (1 / (dx * dx) + 1 / (dy * dy) + 1 / (dz * dz)) +
+          uFlow / dy +
+          uBuoy / dz +
+          hConv / rhoCp;
+
+        const dtCFL = 0.42 / maxRate;
+        const targetAdvance = Math.min(frameDt * 0.85 * state.timeScale, 0.85);
+        const subSteps = Math.max(1, Math.ceil(targetAdvance / dtCFL));
+        const dt = targetAdvance / subSteps;
+
+        const loadWave = 1.0 + 0.03 * Math.sin(state.simTime * 1.1);
+        const qDensity = (state.smoothPowerKW * 1000.0 * loadWave) / serverVol;
+
+        for (let s = 0; s < subSteps; s++) {
+          for (let i = 1; i < NX - 1; i++) {
+            for (let j = 1; j < NY - 1; j++) {
+              for (let k = 1; k < NZ - 1; k++) {
+                const id = idx(i, j, k);
+                const tc = T[id];
+                const lapX = (T[idx(i + 1, j, k)] - 2 * tc + T[idx(i - 1, j, k)]) / (dx * dx);
+                const lapY = (T[idx(i, j + 1, k)] - 2 * tc + T[idx(i, j - 1, k)]) / (dy * dy);
+                const lapZ = (T[idx(i, j, k + 1)] - 2 * tc + T[idx(i, j, k - 1)]) / (dz * dz);
+                const advY = uFlow * (tc - T[idx(i, j - 1, k)]) / dy;
+                const buoy = uBuoy > 0 ? uBuoy * (tc - T[idx(i, j, k - 1)]) / dz : 0;
+                const source = isServer[id] ? (qDensity / rhoCp) : 0;
+                const loss = (hConv / rhoCp) * (tc - state.smoothTInlet);
+
+                TNext[id] = tc + dt * (alpha * (lapX + lapY + lapZ) - advY - buoy + source - loss);
+              }
+            }
+          }
+
+          for (let i = 0; i < NX; i++) {
+            for (let k = 0; k < NZ; k++) {
+              TNext[idx(i, 0, k)] = state.smoothTInlet;
+              TNext[idx(i, NY - 1, k)] = TNext[idx(i, NY - 2, k)];
+            }
+          }
+          for (let j = 0; j < NY; j++) {
+            for (let k = 0; k < NZ; k++) {
+              TNext[idx(0, j, k)] = TNext[idx(1, j, k)];
+              TNext[idx(NX - 1, j, k)] = TNext[idx(NX - 2, j, k)];
+            }
+          }
+          for (let i = 0; i < NX; i++) {
+            for (let j = 0; j < NY; j++) {
+              TNext[idx(i, j, 0)] = TNext[idx(i, j, 1)];
+              TNext[idx(i, j, NZ - 1)] = TNext[idx(i, j, NZ - 2)];
+            }
+          }
+
+          const tmp = T;
+          T = TNext;
+          TNext = tmp;
+          state.simTime += dt;
+        }
+      }
+
+      function createFrontDoorTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 1024;
+        const g = c.getContext('2d');
+        g.fillStyle = '#18181b';
+        g.fillRect(0, 0, 512, 1024);
+        g.fillStyle = '#27272a';
+        g.fillRect(28, 36, 456, 952);
+        g.fillStyle = '#09090b';
+        for (let y = 46; y < 980; y += 14) {
+          for (let x = 38; x < 474; x += 14) {
+            g.fillRect(x, y, 8, 8);
+          }
+        }
+        [110, 320, 540, 760].forEach((by) => {
+          g.fillStyle = 'rgba(39, 39, 42, 0.78)';
+          g.fillRect(42, by, 428, 120);
+          g.strokeStyle = '#3f3f46';
+          g.lineWidth = 3;
+          g.strokeRect(42, by, 428, 120);
+          for (let d = 0; d < 6; d++) {
+            g.fillStyle = d % 2 === 0 ? '#76b900' : '#38bdf8';
+            g.fillRect(62 + d * 24, by + 22, 10, 6);
+          }
+        });
+        g.fillStyle = '#76b900';
+        g.fillRect(28, 16, 456, 6);
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      function createSidePanelTexture() {
+        const c = document.createElement('canvas');
+        c.width = 512;
+        c.height = 1024;
+        const g = c.getContext('2d');
+        g.fillStyle = '#18181b';
+        g.fillRect(0, 0, 512, 1024);
+        g.strokeStyle = '#3f3f46';
+        g.lineWidth = 6;
+        g.strokeRect(20, 20, 472, 984);
+        g.fillStyle = '#09090b';
+        for (let y = 140; y < 880; y += 28) {
+          g.fillRect(70, y, 372, 10);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.needsUpdate = true;
+        return tex;
+      }
+
+      // --- Three.js ---
+      const canvas = document.getElementById('threeCanvas');
+      const wrap = document.getElementById('viewportWrap');
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+
+      scene.add(new THREE.AmbientLight(0xd4d4d8, 0.95));
+      const dirLight = new THREE.DirectionalLight(0xffffff, 1.25);
+      dirLight.position.set(2.5, 4.0, 3.0);
+      scene.add(dirLight);
+      const backLight = new THREE.DirectionalLight(0xa1a1aa, 0.55);
+      backLight.position.set(-2.5, 1.5, -3.0);
+      scene.add(backLight);
+
+      let camTheta = -0.62;
+      let camPhi = 1.08;
+      let camRadius = 3.45;
+
+      function updateCamera() {
+        camera.position.x = camRadius * Math.sin(camPhi) * Math.sin(camTheta);
+        camera.position.y = camRadius * Math.cos(camPhi);
+        camera.position.z = camRadius * Math.sin(camPhi) * Math.cos(camTheta);
+        camera.lookAt(0, 0, 0);
+      }
+
+      function resizeThree() {
+        const w = wrap.clientWidth;
+        const h = wrap.clientHeight;
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+      }
+      window.addEventListener('resize', resizeThree);
+
+      const rackEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(LX, LZ, LY));
+      const rackFrameMat = new THREE.LineBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.78 });
+      const rackFrame = new THREE.LineSegments(rackEdges, rackFrameMat);
+      scene.add(rackFrame);
+
+      const gridHelper = new THREE.GridHelper(3.4, 16, 0x3f3f46, 0x27272a);
+      gridHelper.position.y = -LZ / 2 - 0.02;
+      scene.add(gridHelper);
+
+      const hoverables = [];
+
+      // Carcasa exterior
+      const skinGroup = new THREE.Group();
+      skinGroup.visible = state.showSkin;
+      const frontDoorMat = new THREE.MeshStandardMaterial({
+        map: createFrontDoorTexture(), transparent: true, opacity: 0.74, roughness: 0.45, metalness: 0.55, side: THREE.DoubleSide
+      });
+      const sidePanelMat = new THREE.MeshStandardMaterial({
+        map: createSidePanelTexture(), transparent: true, opacity: 0.80, roughness: 0.5, metalness: 0.6, side: THREE.DoubleSide
+      });
+      const topPanelMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.5, metalness: 0.6 });
+
+      const skinMeta = {
+        tag: 'Gabinete 42U',
+        title: 'Carcasa Perforada del Rack',
+        desc: 'Puerta de malla metálica que separa el pasillo frío frontal del pasillo caliente trasero.'
+      };
+
+      const frontDoor = new THREE.Mesh(new THREE.PlaneGeometry(LX, LZ), frontDoorMat);
+      frontDoor.position.set(0, 0, -LY / 2 - 0.005);
+      frontDoor.userData = skinMeta;
+      skinGroup.add(frontDoor);
+      hoverables.push(frontDoor);
+
+      const backDoor = new THREE.Mesh(new THREE.PlaneGeometry(LX, LZ), frontDoorMat);
+      backDoor.position.set(0, 0, LY / 2 + 0.005);
+      backDoor.rotation.y = Math.PI;
+      backDoor.userData = skinMeta;
+      skinGroup.add(backDoor);
+      hoverables.push(backDoor);
+
+      const leftPanel = new THREE.Mesh(new THREE.PlaneGeometry(LY, LZ), sidePanelMat);
+      leftPanel.position.set(-LX / 2 - 0.005, 0, 0);
+      leftPanel.rotation.y = -Math.PI / 2;
+      leftPanel.userData = skinMeta;
+      skinGroup.add(leftPanel);
+      hoverables.push(leftPanel);
+
+      const rightPanel = new THREE.Mesh(new THREE.PlaneGeometry(LY, LZ), sidePanelMat);
+      rightPanel.position.set(LX / 2 + 0.005, 0, 0);
+      rightPanel.rotation.y = Math.PI / 2;
+      rightPanel.userData = skinMeta;
+      skinGroup.add(rightPanel);
+      hoverables.push(rightPanel);
+
+      const topPanel = new THREE.Mesh(new THREE.BoxGeometry(LX + 0.02, 0.025, LY + 0.02), topPanelMat);
+      topPanel.position.set(0, LZ / 2 + 0.01, 0);
+      topPanel.userData = skinMeta;
+      skinGroup.add(topPanel);
+      hoverables.push(topPanel);
+      scene.add(skinGroup);
+
+      // --- 4 Nodos de Servidores con Tarjetas Gráficas NVIDIA ---
+      const bladeYs = [-0.66, -0.22, 0.22, 0.66];
+      const bladeSystems = [];
+      const fanRotors = [];
+      const fanMats = [];
+      const liquidPipes = [];
+      const liquidPipeMats = [];
+
+      const pcbMat = new THREE.MeshStandardMaterial({ color: 0x0f291a, metalness: 0.35, roughness: 0.55 });
+      const nvidiaAccentMat = new THREE.MeshStandardMaterial({ color: 0x76b900, emissive: 0x3f6212, emissiveIntensity: 0.45, roughness: 0.3 });
+      const ramMat = new THREE.MeshStandardMaterial({ color: 0x71717a, metalness: 0.7, roughness: 0.3 });
+      const psuMat = new THREE.MeshStandardMaterial({ color: 0x3f3f46, metalness: 0.6, roughness: 0.4 });
+
+      bladeYs.forEach((by, bIdx) => {
+        const bladeGroup = new THREE.Group();
+        bladeGroup.position.set(0, by, 0);
+
+        const pcb = new THREE.Mesh(new THREE.BoxGeometry(LX * 0.86, 0.022, LY * 0.82), pcbMat);
+        pcb.position.y = -0.065;
+        pcb.userData = {
+          tag: 'Nodo Servidor ' + (bIdx + 1),
+          title: 'Placa Base (System Board)',
+          desc: 'Interconecta las 4 GPUs NVIDIA, módulos de memoria y fuentes de poder.'
+        };
+        bladeGroup.add(pcb);
+        hoverables.push(pcb);
+
+        const gpuXs = [-0.30, -0.10, 0.10, 0.30];
+        const gpuThermalMats = [];
+        const heatsinkMats = [];
+
+        gpuXs.forEach((gx, gIdx) => {
+          // Material propio del cuerpo térmico de cada GPU para que cambie de color visiblemente
+          const gpuShroudMat = new THREE.MeshStandardMaterial({
+            color: 0x27272a,
+            emissive: 0x1d4ed8,
+            emissiveIntensity: 0.25,
+            metalness: 0.65,
+            roughness: 0.3
+          });
+          gpuThermalMats.push(gpuShroudMat);
+
+          const gpuBody = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.075, 0.38), gpuShroudMat);
+          gpuBody.position.set(gx, -0.015, -0.02);
+          gpuBody.userData = {
+            tag: 'Cómputo IA · Nodo ' + (bIdx + 1),
+            title: 'Tarjeta Gráfica NVIDIA GPU #' + (gIdx + 1),
+            desc: 'Transforma energía eléctrica en calor (q\'\'\') por efecto Joule (1.ª Ley de la Termodinámica). Cambia de azul a naranja/rojo al calentarse.',
+            bandIndex: bIdx
+          };
+          bladeGroup.add(gpuBody);
+          hoverables.push(gpuBody);
+
+          const accentStrip = new THREE.Mesh(new THREE.BoxGeometry(0.148, 0.014, 0.36), nvidiaAccentMat);
+          accentStrip.position.set(gx, 0.015, -0.02);
+          accentStrip.userData = gpuBody.userData;
+          bladeGroup.add(accentStrip);
+          hoverables.push(accentStrip);
+
+          const dieMat = new THREE.MeshStandardMaterial({
+            color: 0x2563eb, emissive: 0x2563eb, emissiveIntensity: 0.7, roughness: 0.2
+          });
+          gpuThermalMats.push(dieMat);
+
+          const die = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.035, 0.14), dieMat);
+          die.position.set(gx, 0.032, -0.02);
+          die.userData = gpuBody.userData;
+          bladeGroup.add(die);
+          hoverables.push(die);
+
+          const hsMat = new THREE.MeshStandardMaterial({
+            color: 0xc26d27, emissive: 0x1d4ed8, emissiveIntensity: 0.15, metalness: 0.8, roughness: 0.25
+          });
+          heatsinkMats.push(hsMat);
+
+          for (let f = -2; f <= 2; f++) {
+            const fin = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.036, 0.012), hsMat);
+            fin.position.set(gx, 0.058, -0.02 + f * 0.045);
+            fin.userData = {
+              tag: 'Conducción (Fourier)',
+              title: 'Disipador de Cobre',
+              desc: 'Conduce el calor desde el silicio de la GPU hacia el fluido refrigerante (Ley de Fourier: q = -k·∇T).',
+              bandIndex: bIdx
+            };
+            bladeGroup.add(fin);
+            hoverables.push(fin);
+          }
+        });
+
+        for (let r = 0; r < 4; r++) {
+          const ram = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.045, 0.16), ramMat);
+          ram.position.set(-0.36 + r * 0.24, -0.03, 0.22);
+          ram.userData = {
+            tag: 'Memoria',
+            title: 'Módulos RAM DDR5',
+            desc: 'Bancos de memoria de alta velocidad que disipan calor residual por convección.'
+          };
+          bladeGroup.add(ram);
+          hoverables.push(ram);
+        }
+
+        const psu = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.12), psuMat);
+        psu.position.set(0.28, -0.02, 0.25);
+        psu.userData = {
+          tag: 'Alimentación',
+          title: 'Fuente de Poder (PSU)',
+          desc: 'Suministra energía eléctrica continua a las 4 GPUs NVIDIA del nodo.'
+        };
+        bladeGroup.add(psu);
+        hoverables.push(psu);
+
+        // Ventiladores frontales (Modo Aire)
+        [-0.28, 0, 0.28].forEach((fx) => {
+          const rotor = new THREE.Group();
+          rotor.position.set(fx, -0.005, -LY * 0.40);
+          const vaneMat = new THREE.MeshStandardMaterial({ color: 0xa1a1aa, transparent: true, opacity: 1.0 });
+          fanMats.push(vaneMat);
+          const fanMeta = {
+            tag: 'Convección Forzada',
+            title: 'Ventilador Axial de Enfriamiento',
+            desc: 'Circulito giratorio que impulsa aire frío por convección (Ley de Newton). En racks densos consume 10–20 % de la potencia.'
+          };
+          const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.022, 12), vaneMat);
+          hub.rotation.x = Math.PI / 2;
+          hub.userData = fanMeta;
+          rotor.add(hub);
+          hoverables.push(hub);
+
+          for (let a = 0; a < 4; a++) {
+            const vane = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.095, 0.008), vaneMat);
+            vane.rotation.z = (a * Math.PI) / 4;
+            vane.userData = fanMeta;
+            rotor.add(vane);
+            hoverables.push(vane);
+          }
+          bladeGroup.add(rotor);
+          fanRotors.push(rotor);
+        });
+
+        // Colectores líquidos (Modo Líquido)
+        const supplyMat = new THREE.MeshStandardMaterial({
+          color: 0x0ea5e9, emissive: 0x0284c7, emissiveIntensity: 0.45, transparent: true, opacity: 0.0, metalness: 0.5, roughness: 0.2
+        });
+        const returnMat = new THREE.MeshStandardMaterial({
+          color: 0xf97316, emissive: 0xea580c, emissiveIntensity: 0.35, transparent: true, opacity: 0.0, metalness: 0.5, roughness: 0.2
+        });
+        liquidPipeMats.push(supplyMat, returnMat);
+
+        const coldPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, LX * 0.78, 10), supplyMat);
+        coldPipe.rotation.z = Math.PI / 2;
+        coldPipe.position.set(0, 0.088, -0.06);
+        coldPipe.visible = false;
+        coldPipe.userData = {
+          tag: 'Enfriamiento Líquido',
+          title: 'Colector de Refrigerante Frío',
+          desc: 'Lleva agua/glicol directo sobre las GPUs NVIDIA; remueve 60–80 % del calor con mínimo consumo auxiliar.'
+        };
+        bladeGroup.add(coldPipe);
+        hoverables.push(coldPipe);
+        liquidPipes.push(coldPipe);
+
+        const hotPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, LX * 0.78, 10), returnMat);
+        hotPipe.rotation.z = Math.PI / 2;
+        hotPipe.position.set(0, 0.088, 0.04);
+        hotPipe.visible = false;
+        hotPipe.userData = {
+          tag: 'Retorno Térmico',
+          title: 'Colector de Retorno Caliente',
+          desc: 'Evacúa el refrigerante caliente hacia el intercambiador externo (CDU).'
+        };
+        bladeGroup.add(hotPipe);
+        hoverables.push(hotPipe);
+        liquidPipes.push(hotPipe);
+
+        const plumeMat = new THREE.MeshBasicMaterial({
+          color: 0x2563eb, transparent: true, opacity: 0.12, depthWrite: false
+        });
+        const plume = new THREE.Mesh(new THREE.BoxGeometry(LX * 0.84, 0.16, LY * 0.80), plumeMat);
+        plume.position.y = 0.02;
+        bladeGroup.add(plume);
+
+        scene.add(bladeGroup);
+        bladeSystems.push({ bandIndex: bIdx, gpuThermalMats, heatsinkMats, plumeMat });
+      });
+
+      // Partículas
+      const PARTICLE_COUNT = 190;
+      const pPositions = new Float32Array(PARTICLE_COUNT * 3);
+      const pColors = new Float32Array(PARTICLE_COUNT * 3);
+      for (let p = 0; p < PARTICLE_COUNT; p++) {
+        pPositions[p * 3] = (Math.random() - 0.5) * (LX * 0.88);
+        pPositions[p * 3 + 1] = (Math.random() - 0.5) * (LZ * 0.88);
+        pPositions[p * 3 + 2] = (Math.random() - 0.5) * (LY * 1.35);
+      }
+      const pGeo = new THREE.BufferGeometry();
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+      pGeo.setAttribute('color', new THREE.BufferAttribute(pColors, 3));
+      const pMat = new THREE.PointsMaterial({ size: 0.036, vertexColors: true, transparent: true, opacity: 0.88 });
+      scene.add(new THREE.Points(pGeo, pMat));
+
+      // Sistema de partículas y onda expansiva para explosión por sobrecalentamiento (> 4 s)
+      const EXP_COUNT = 240;
+      const expPos = new Float32Array(EXP_COUNT * 3);
+      const expVel = new Float32Array(EXP_COUNT * 3);
+      const expCol = new Float32Array(EXP_COUNT * 3);
+      const expGeo = new THREE.BufferGeometry();
+      expGeo.setAttribute('position', new THREE.BufferAttribute(expPos, 3));
+      expGeo.setAttribute('color', new THREE.BufferAttribute(expCol, 3));
+      const expMat = new THREE.PointsMaterial({
+        size: 0.07, vertexColors: true, transparent: true, opacity: 0.0, depthWrite: false
+      });
+      const expPoints = new THREE.Points(expGeo, expMat);
+      expPoints.visible = false;
+      scene.add(expPoints);
+
+      const shockMat = new THREE.MeshBasicMaterial({
+        color: 0xf97316, transparent: true, opacity: 0.0, wireframe: true
+      });
+      const shockSphere = new THREE.Mesh(new THREE.SphereGeometry(0.35, 18, 14), shockMat);
+      shockSphere.visible = false;
+      scene.add(shockSphere);
+
+      function triggerExplosion() {
+        state.exploded = true;
+        state.explosionAge = 0;
+        expPoints.visible = true;
+        shockSphere.visible = true;
+        shockSphere.scale.setScalar(0.4);
+        shockMat.opacity = 0.9;
+        expMat.opacity = 1.0;
+
+        for (let i = 0; i < EXP_COUNT; i++) {
+          expPos[i * 3] = (Math.random() - 0.5) * 0.5;
+          expPos[i * 3 + 1] = (Math.random() - 0.5) * 1.3;
+          expPos[i * 3 + 2] = (Math.random() - 0.5) * 0.4;
+
+          const theta = Math.random() * Math.PI * 2;
+          const phi = Math.acos(2 * Math.random() - 1);
+          const spd = 1.1 + Math.random() * 2.6;
+          expVel[i * 3] = spd * Math.sin(phi) * Math.cos(theta);
+          expVel[i * 3 + 1] = spd * Math.cos(phi) + 0.6;
+          expVel[i * 3 + 2] = spd * Math.sin(phi) * Math.sin(theta);
+
+          const isHot = Math.random() > 0.25;
+          expCol[i * 3] = 1.0;
+          expCol[i * 3 + 1] = isHot ? (0.35 + Math.random() * 0.55) : 0.15;
+          expCol[i * 3 + 2] = isHot ? 0.08 : 0.05;
+        }
+        expGeo.attributes.position.needsUpdate = true;
+        expGeo.attributes.color.needsUpdate = true;
+        document.getElementById('explosionBanner').classList.add('visible');
+      }
+
+      const tmpColor = new THREE.Color();
+      function tempToColor(tempC, targetColor) {
+        const tNorm = Math.max(0, Math.min(1, (tempC - 22) / 58));
+        if (tNorm < 0.25) {
+          const u = tNorm / 0.25;
+          targetColor.setRGB(0.15 + 0.43 * u, 0.39 - 0.19 * u, 0.92);
+        } else if (tNorm < 0.60) {
+          const u = (tNorm - 0.25) / 0.35;
+          targetColor.setRGB(0.58 + 0.39 * u, 0.20 + 0.25 * u, 0.92 - 0.82 * u);
+        } else {
+          const u = (tNorm - 0.60) / 0.40;
+          targetColor.setRGB(0.97 + 0.03 * u, 0.45 - 0.25 * u, 0.10);
+        }
+        return targetColor;
+      }
+
+      // Verificar visibilidad real recorriendo ancestros (soluciona bloqueo de hover por carcasa oculta)
+      function isEffectivelyVisible(obj) {
+        let cur = obj;
+        while (cur) {
+          if (!cur.visible) return false;
+          cur = cur.parent;
+        }
+        return true;
+      }
+
+      const raycaster = new THREE.Raycaster();
+      const mouseNDC = new THREE.Vector2();
+      const hoverTooltip = document.getElementById('hoverTooltip');
+      const ttTag = document.getElementById('ttTag');
+      const ttTitle = document.getElementById('ttTitle');
+      const ttDesc = document.getElementById('ttDesc');
+
+      let dragging = false;
+      let lastX = 0, lastY = 0;
+
+      canvas.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        hoverTooltip.classList.remove('visible');
+        canvas.setPointerCapture(e.pointerId);
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        if (dragging) {
+          const dxP = e.clientX - lastX;
+          const dyP = e.clientY - lastY;
+          lastX = e.clientX;
+          lastY = e.clientY;
+          camTheta -= dxP * 0.008;
+          camPhi = Math.max(0.25, Math.min(Math.PI - 0.25, camPhi - dyP * 0.008));
+          return;
+        }
+
+        mouseNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        mouseNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(mouseNDC, camera);
+
+        const hits = raycaster.intersectObjects(hoverables, false);
+        const visibleHit = hits.find(h => isEffectivelyVisible(h.object));
+
+        if (visibleHit && visibleHit.object.userData && visibleHit.object.userData.title) {
+          const meta = visibleHit.object.userData;
+          ttTag.textContent = meta.tag || 'Componente';
+          ttTitle.textContent = meta.title;
+          ttDesc.textContent = meta.desc;
+
+          const tx = Math.min(rect.width - 275, Math.max(12, e.clientX - rect.left + 14));
+          const ty = Math.min(rect.height - 115, Math.max(48, e.clientY - rect.top + 14));
+          hoverTooltip.style.left = tx + 'px';
+          hoverTooltip.style.top = ty + 'px';
+          hoverTooltip.classList.add('visible');
+          canvas.style.cursor = 'help';
+        } else {
+          hoverTooltip.classList.remove('visible');
+          canvas.style.cursor = 'grab';
+        }
+      });
+
+      canvas.addEventListener('pointerleave', () => {
+        hoverTooltip.classList.remove('visible');
+      });
+
+      canvas.addEventListener('pointerup', () => { dragging = false; });
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        camRadius = Math.max(2.0, Math.min(6.0, camRadius + e.deltaY * 0.002));
+      }, { passive: false });
+
+      // DOM
+      const btnAir = document.getElementById('btnAir');
+      const btnLiquid = document.getElementById('btnLiquid');
+      const modeHint = document.getElementById('modeHint');
+      const sliderPower = document.getElementById('sliderPower');
+      const sliderInlet = document.getElementById('sliderInlet');
+      const sliderFlow = document.getElementById('sliderFlow');
+      const sliderTimeScale = document.getElementById('sliderTimeScale');
+      const valPower = document.getElementById('valPower');
+      const valInlet = document.getElementById('valInlet');
+      const valFlow = document.getElementById('valFlow');
+      const valTimeScale = document.getElementById('valTimeScale');
+      const chkRackSkin = document.getElementById('chkRackSkin');
+      const interiorHint = document.getElementById('interiorHint');
+      const flowLegendText = document.getElementById('flowLegendText');
+      const btnToggleRun = document.getElementById('btnToggleRun');
+      const btnReset = document.getElementById('btnReset');
+      const btnAutoRotate = document.getElementById('btnAutoRotate');
+      const btnResetCam = document.getElementById('btnResetCam');
+      const kpiTmax = document.getElementById('kpiTmax');
+      const kpiTout = document.getElementById('kpiTout');
+      const kpiAux = document.getElementById('kpiAux');
+      const kpiAuxSub = document.getElementById('kpiAuxSub');
+      const kpiTime = document.getElementById('kpiTime');
+      const statusBadge = document.getElementById('statusBadge');
+      const accelNeedle = document.getElementById('accelNeedle');
+      const accelStatusText = document.getElementById('accelStatusText');
+      const chartStatusNote = document.getElementById('chartStatusNote');
+      const chartNoteDot = document.getElementById('chartNoteDot');
+      const chartNoteText = document.getElementById('chartNoteText');
+      let prevTMax = state.tInlet;
+
+      function setMode(mode) {
+        state.mode = mode;
+        const isAir = mode === 'air';
+        btnAir.className = isAir ? 'mode-btn active-air' : 'mode-btn';
+        btnLiquid.className = isAir ? 'mode-btn' : 'mode-btn active-liquid';
+        modeHint.textContent = isAir
+          ? 'Transición hacia aire forzado: menor capacidad térmica.'
+          : 'Transición hacia líquido directo: extrae 60–80 % del calor.';
+        flowLegendText.textContent = isAir
+          ? 'Flujo de aire forzado + ventiladores activos'
+          : 'Flujo de líquido refrigerante + colectores directos';
+      }
+
+      btnAir.addEventListener('click', () => setMode('air'));
+      btnLiquid.addEventListener('click', () => setMode('liquid'));
+
+      chkRackSkin.addEventListener('change', (e) => {
+        state.showSkin = e.target.checked;
+        skinGroup.visible = state.showSkin;
+        interiorHint.textContent = state.showSkin
+          ? 'Desmarca para inspeccionar GPUs NVIDIA y disipadores'
+          : 'Vista interna: pasa el cursor sobre GPUs, cobre o ventiladores';
+      });
+
+      sliderPower.addEventListener('input', (e) => {
+        state.powerKW = Number(e.target.value);
+        valPower.textContent = state.powerKW + ' kW';
+      });
+
+      sliderInlet.addEventListener('input', (e) => {
+        state.tInlet = Number(e.target.value);
+        valInlet.textContent = state.tInlet.toFixed(1) + ' °C';
+      });
+
+      sliderFlow.addEventListener('input', (e) => {
+        state.flowVel = Number(e.target.value);
+        valFlow.textContent = state.flowVel.toFixed(2) + ' m/s';
+      });
+
+      sliderTimeScale.addEventListener('input', (e) => {
+        state.timeScale = Number(e.target.value);
+        valTimeScale.textContent = state.timeScale.toFixed(1) + '×';
+      });
+
+      btnToggleRun.addEventListener('click', () => {
+        state.paused = !state.paused;
+        btnToggleRun.textContent = state.paused ? 'Reanudar' : 'Pausar';
+      });
+
+      btnReset.addEventListener('click', resetTemperatureField);
+      document.getElementById('btnRepairRack').addEventListener('click', resetTemperatureField);
+
+      btnAutoRotate.addEventListener('click', () => {
+        state.autoRotate = !state.autoRotate;
+        btnAutoRotate.textContent = 'Auto-rotar: ' + (state.autoRotate ? 'ON' : 'OFF');
+      });
+
+      btnResetCam.addEventListener('click', () => {
+        camTheta = -0.62;
+        camPhi = 1.08;
+        camRadius = 3.45;
+      });
+
+      let lastTs = performance.now();
+      let chartTimer = 0;
+      const frameColorAir = new THREE.Color(0xf97316);
+      const frameColorLiq = new THREE.Color(0x38bdf8);
+
+      function animate(now) {
+        requestAnimationFrame(animate);
+        const frameDt = Math.min(0.05, (now - lastTs) / 1000);
+        lastTs = now;
+
+        const smoothRate = 1.0 - Math.exp(-frameDt * 3.5);
+        const targetBlend = state.mode === 'liquid' ? 1.0 : 0.0;
+        state.liquidBlend = lerp(state.liquidBlend, targetBlend, smoothRate);
+        state.smoothPowerKW = lerp(state.smoothPowerKW, state.powerKW, smoothRate);
+        state.smoothTInlet = lerp(state.smoothTInlet, state.tInlet, smoothRate);
+        state.smoothFlowVel = lerp(state.smoothFlowVel, state.flowVel, smoothRate);
+
+        const airVis = 1.0 - state.liquidBlend;
+        const liqVis = state.liquidBlend;
+        fanMats.forEach(m => { m.opacity = airVis; });
+        fanRotors.forEach(r => { r.visible = airVis > 0.03; });
+        liquidPipeMats.forEach(m => { m.opacity = liqVis; });
+        liquidPipes.forEach(p => { p.visible = liqVis > 0.03; });
+        rackFrameMat.color.copy(frameColorAir).lerp(frameColorLiq, state.liquidBlend);
+
+        if (!state.paused && !state.exploded) {
+          stepPhysics(frameDt);
+        }
+
+        if (state.exploded) {
+          state.explosionAge += frameDt;
+          const posE = expGeo.attributes.position.array;
+          for (let i = 0; i < EXP_COUNT; i++) {
+            posE[i * 3] += expVel[i * 3] * frameDt;
+            posE[i * 3 + 1] += expVel[i * 3 + 1] * frameDt;
+            posE[i * 3 + 2] += expVel[i * 3 + 2] * frameDt;
+            expVel[i * 3 + 1] -= 2.4 * frameDt;
+          }
+          expGeo.attributes.position.needsUpdate = true;
+          expMat.opacity = Math.max(0, 1.0 - state.explosionAge / 2.2);
+          shockSphere.scale.setScalar(0.4 + state.explosionAge * 3.8);
+          shockMat.opacity = Math.max(0, 0.85 - state.explosionAge * 1.1);
+        }
+
+        if (state.autoRotate && !dragging) {
+          camTheta += frameDt * 0.22;
+        }
+        updateCamera();
+
+        if (!state.paused && airVis > 0.03) {
+          const fanOmega = frameDt * (4.0 + state.smoothFlowVel * 16.0);
+          for (let f = 0; f < fanRotors.length; f++) {
+            fanRotors[f].rotation.z += fanOmega;
+          }
+        }
+
+        let tMax = -Infinity;
+        let tOutSum = 0;
+        let tOutCount = 0;
+        for (let i = 0; i < NX; i++) {
+          for (let j = 0; j < NY; j++) {
+            for (let k = 0; k < NZ; k++) {
+              const v = T[idx(i, j, k)];
+              if (v > tMax) tMax = v;
+              if (j === NY - 1) {
+                tOutSum += v;
+                tOutCount++;
+              }
+            }
+          }
+        }
+        const tOutAvg = tOutCount > 0 ? tOutSum / tOutCount : state.smoothTInlet;
+
+        // Colorear cada GPU NVIDIA, disipador y nube térmica de forma clara y visible
+        bladeSystems.forEach((bs) => {
+          const [k0, k1] = bands[bs.bandIndex];
+          let maxB = state.smoothTInlet;
+          for (let i = 1; i < NX - 1; i++) {
+            for (let j = 1; j < NY - 1; j++) {
+              for (let k = k0; k <= k1; k++) {
+                const tv = T[idx(i, j, k)];
+                if (tv > maxB) maxB = tv;
+              }
+            }
+          }
+          tempToColor(maxB, tmpColor);
+          const heatLevel = Math.min(1.0, Math.max(0.0, (maxB - 22) / 55));
+
+          bs.gpuThermalMats.forEach((gm) => {
+            gm.emissive.copy(tmpColor);
+            gm.emissiveIntensity = 0.25 + heatLevel * 1.15;
+          });
+          bs.heatsinkMats.forEach((hm) => {
+            hm.emissive.copy(tmpColor);
+            hm.emissiveIntensity = 0.1 + heatLevel * 0.85;
+          });
+          bs.plumeMat.color.copy(tmpColor);
+          bs.plumeMat.opacity = 0.08 + heatLevel * 0.35;
+        });
+
+        const posArr = pGeo.attributes.position.array;
+        const colArr = pGeo.attributes.color.array;
+        const speedMult = state.paused ? 0 : state.smoothFlowVel * 1.25;
+
+        for (let p = 0; p < PARTICLE_COUNT; p++) {
+          let pz = posArr[p * 3 + 2] + frameDt * speedMult;
+          if (pz > LY * 0.68) {
+            pz = -LY * 0.68;
+            posArr[p * 3] = (Math.random() - 0.5) * (LX * 0.88);
+            posArr[p * 3 + 1] = (Math.random() - 0.5) * (LZ * 0.88);
+          }
+          posArr[p * 3 + 2] = pz;
+
+          const prog = Math.max(0, Math.min(1, (pz + LY * 0.5) / LY));
+          const localTemp = state.smoothTInlet + prog * (tOutAvg - state.smoothTInlet);
+          tempToColor(localTemp, tmpColor);
+          colArr[p * 3] = tmpColor.r;
+          colArr[p * 3 + 1] = tmpColor.g;
+          colArr[p * 3 + 2] = tmpColor.b;
+        }
+        pGeo.attributes.position.needsUpdate = true;
+        pGeo.attributes.color.needsUpdate = true;
+
+        kpiTmax.textContent = tMax.toFixed(1) + ' °C';
+        kpiTout.textContent = tOutAvg.toFixed(1) + ' °C';
+        kpiTime.textContent = state.simTime.toFixed(1) + ' s';
+
+        const auxFrac = lerp(0.15, 0.03, state.liquidBlend);
+        const auxKW = state.smoothPowerKW * auxFrac;
+        kpiAux.textContent = auxKW.toFixed(1) + ' kW';
+        kpiAuxSub.textContent = (auxFrac * 100).toFixed(0) + ' % en ' + (state.liquidBlend > 0.5 ? 'bomba líquida' : 'ventiladores');
+
+        // Aguja del acelerómetro (-80 deg en 5°C hasta +80 deg en 95°C)
+        const gaugeFrac = Math.max(0, Math.min(1, (tMax - 5) / 90));
+        const needleDeg = -80 + gaugeFrac * 160;
+        accelNeedle.setAttribute('transform', 'translate(23,24) rotate(' + needleDeg.toFixed(1) + ')');
+
+        if (tMax < 18) {
+          statusBadge.className = 'accel-widget state-cold';
+          accelStatusText.textContent = 'Super Frío · Condensación';
+          accelStatusText.style.color = '#38bdf8';
+          kpiTmax.style.color = '#38bdf8';
+        } else if (tMax < 45) {
+          statusBadge.className = 'accel-widget state-green';
+          accelStatusText.textContent = 'Fresco Estable';
+          accelStatusText.style.color = '#4ade80';
+          kpiTmax.style.color = '#4ade80';
+        } else if (tMax < 62) {
+          statusBadge.className = 'accel-widget state-yellow';
+          accelStatusText.textContent = 'Tibio · Carga Elevada';
+          accelStatusText.style.color = '#facc15';
+          kpiTmax.style.color = '#facc15';
+        } else {
+          statusBadge.className = 'accel-widget state-red';
+          if (state.exploded) {
+            accelStatusText.textContent = '¡Falla Crítica! (Explosión)';
+          } else if (tMax >= 95) {
+            if (!state.paused) {
+              state.overheatTimer += frameDt;
+              if (state.overheatTimer >= 4.0) {
+                triggerExplosion();
+              }
+            }
+            const rem = Math.max(0, 4.0 - state.overheatTimer);
+            accelStatusText.textContent = '¡Tope crítico! (' + rem.toFixed(1) + 's)';
+          } else {
+            state.overheatTimer = Math.max(0, state.overheatTimer - frameDt * 2.0);
+            accelStatusText.textContent = 'Sobrecalentamiento';
+          }
+          accelStatusText.style.color = '#f87171';
+          kpiTmax.style.color = '#f87171';
+        }
+        if (tMax < 62 && !state.exploded) {
+          state.overheatTimer = Math.max(0, state.overheatTimer - frameDt * 2.0);
+        }
+
+        // Notificación física de la gráfica (tendencia + equilibrio)
+        const dT = tMax - prevTMax;
+        prevTMax = lerp(prevTMax, tMax, 0.18);
+        if (state.paused) {
+          chartNoteDot.style.background = '#a1a1aa';
+          chartNoteText.textContent = 'Simulación en pausa: analiza el gradiente térmico actual entre las GPUs y la salida.';
+        } else if (tMax < 18) {
+          chartNoteDot.style.background = '#38bdf8';
+          chartNoteText.textContent = 'Super frío (< 18 °C, bajo ASHRAE): riesgo de condensación en placas, fatiga térmica por contracción y gasto excesivo de refrigeración.';
+        } else if (dT > 0.28) {
+          chartNoteDot.style.background = '#f97316';
+          chartNoteText.textContent = 'Calentamiento transitorio: el calor generado (q‴) supera la convección y las curvas ascienden.';
+        } else if (dT < -0.28) {
+          chartNoteDot.style.background = '#38bdf8';
+          chartNoteText.textContent = 'Enfriamiento activo: el flujo extrae más energía de la que se genera; la temperatura desciende.';
+        } else if (tMax >= 62) {
+          chartNoteDot.style.background = '#ef4444';
+          chartNoteText.textContent = 'Sobrecalentamiento estacionario (∂T/∂t ≈ 0): supera el límite seguro; aumenta el flujo o cambia a líquido.';
+        } else if (tMax >= 45) {
+          chartNoteDot.style.background = '#facc15';
+          chartNoteText.textContent = 'Estado tibio (∂T/∂t ≈ 0): el calor generado iguala al disipado cerca del umbral de carga elevada.';
+        } else {
+          chartNoteDot.style.background = '#22c55e';
+          chartNoteText.textContent = 'Fresco estable (∂T/∂t ≈ 0): disipación del 100 % del calor dentro de la zona segura.';
+        }
+
+        chartTimer += frameDt;
+        if (!state.paused && !state.exploded && chartTimer >= 0.18) {
+          chartTimer = 0;
+          chartData.labels.push(state.simTime.toFixed(1) + 's');
+          chartData.tMax.push(Number(tMax.toFixed(2)));
+          chartData.tOut.push(Number(tOutAvg.toFixed(2)));
+          chartData.ashrae.push(27);
+          if (chartData.labels.length > 65) {
+            chartData.labels.shift();
+            chartData.tMax.shift();
+            chartData.tOut.shift();
+            chartData.ashrae.shift();
+          }
+          tempChart.update('none');
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      resetTemperatureField();
+      resizeThree();
+      tempChart.resize();
+      updateCamera();
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
